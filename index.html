@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>COD campus walk</title>
+<meta name="description" content="A 3D game set on the central College of DuPage campus in Glen Ellyn. Run around as a roadrunner, get walking routes to BIC, SRC, SCC and HSC, walk inside the main floors, collect stamps and feathers, and race the clock to class. Third-person campus explorer, virtual campus tour, open-world walking simulator with day, sunset and night.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="vendor/overpass.css">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+</head><body>
+<canvas id="view" aria-label="3D view of the College of DuPage campus"></canvas>
+<div id="labels" aria-hidden="true"></div>
+<div id="stick" hidden><i></i></div>
+
+<header id="hud" hidden>
+  <div id="goal" aria-live="polite"></div>
+  <div id="tools">
+    <button id="bFind">Find a room</button>
+    <button id="bTime">Sunset</button>
+    <button id="bRace">Late for class</button>
+  </div>
+</header>
+<button id="mini" hidden aria-label="Open campus map"><canvas width="300" height="300"></canvas></button>
+<div id="count" hidden></div>
+<button id="door" class="main" hidden></button>
+<div id="fade"></div>
+<button id="jump" hidden>Jump</button>
+<div id="toast" role="status"></div>
+<aside id="card" hidden></aside>
+
+<section id="start">
+  <div>
+    <h1>Explore COD in 3D</h1>
+    <p>The middle of the Glen Ellyn campus in 3D: BIC, SRC, SCC and HSC, laid out from real map data. Walk up to a door to go inside.</p>
+    <p id="load" role="status">Loading the campus…</p>
+    <div id="go" hidden><button id="bGo" class="main">Explore campus</button><button id="bGoRace">Late for class</button></div>
+    <p class="keys">Move with W A S D or the arrow keys. Drag to look, scroll to zoom, Shift to run, Space to jump, E at a door to go in or out, M for the map, F to find a room. On a phone, push the left side to move and drag the right side to look.</p>
+    <small>Floor layouts are simplified, and offices and staff areas are closed. Unofficial project, not affiliated with College of DuPage. Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, <a href="https://overturemaps.org">Overture Maps Foundation</a>.</small>
+  </div>
+</section>
+
+<section id="map" hidden role="dialog" aria-modal="true" aria-label="Campus map">
+  <div>
+    <div class="row"><h2>Where to?</h2><button id="bClose">Close map</button></div>
+    <form id="seek" role="search"><label for="q">Find a room</label><input id="q" type="search" placeholder="BIC 2431, 1305 or library" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" maxlength="40"></form>
+    <div id="found" aria-live="polite" hidden></div>
+    <div id="sheet"><canvas></canvas><div id="pins"></div></div>
+    <div id="list"></div>
+  </div>
+</section>
+<script type="module" src="app.js"></script>
+</body></html>
