@@ -702,7 +702,7 @@ function crowd(dt, t) {
 }
 
 /* ---------- find a room ---------- */
-const KIND = { area: 'Open area', viz: 'Computer lab', shop: 'Store', brew: 'Coffee and seats', gallery: 'Gallery', den: 'Student space', class: 'Classroom', comp: 'Computer classroom', lab: 'Lab', clinic: 'Clinical lab', hall: 'Large room', library: 'Library', commons: 'Study space', lounge: 'Sitting area', shut: 'Closed inside, the route ends at the door' };
+const KIND = { area: 'Open area', news: 'Student newspaper', council: 'Student council', mag: 'Student magazine', viz: 'Computer lab', shop: 'Store', brew: 'Coffee and seats', gallery: 'Gallery', den: 'Student space', class: 'Classroom', comp: 'Computer classroom', lab: 'Lab', clinic: 'Clinical lab', hall: 'Large room', library: 'Library', commons: 'Study space', lounge: 'Sitting area', shut: 'Closed inside, the route ends at the door' };
 const LEVELS = {}; for (const d of Object.values(INSIDE)) (LEVELS[d.b] ??= []).push(d.lv); for (const k in LEVELS) LEVELS[k].sort(); // the floors that are built, and so the first digits of their room numbers
 const ROOMS = Object.entries(INSIDE).flatMap(([fl, d]) => { const k = d.b, seen = new Set(['', 'Classroom', 'Offices']); return [...d.parts.flatMap(p => p.rooms), ...blocksOf(fl)].filter(r => !seen.has(r[1]) && seen.add(r[1])).map(([kind, label]) => ({ k, fl, label, kind, name: `${k} ${label}${label === 'Restrooms' && LEVELS[k].length > 1 ? `, level ${d.lv}` : ''}`, hay: `${label} ${KIND[kind]} ${label === 'Restrooms' ? 'bathroom toilet washroom' : ''}`.toLowerCase().split(/[^a-z0-9]+/) })); });
 function search(q) { // [rooms, note, building to lead to instead]
