@@ -632,14 +632,14 @@ function joinFloors() { // show the floors on the far side of nearby openings, a
   const L = opens(inside.fl).filter(([, , ax, w, a, b]) => Math.hypot(me.x - (ax ? (a + b) / 2 : w), me.y - (ax ? w : (a + b) / 2)) < (inside.def.lv > 1 ? 45 : 60)).map(o => interior(o[0] === inside.fl ? o[1] : o[0]));
   if (L.length !== joined.length || L.some(r => !joined.includes(r))) { for (const r of joined) if (!L.includes(r)) r.group.visible = false; joined = L; } for (const r of L) r.group.visible = true; inside.group.visible = true; walkers = [inside, ...L].flatMap(people);
   if (joined.at0 !== inside || joined.n !== joined.length) { joined.at0 = inside; joined.n = joined.length; for (const r of joined) r.group.position.y = inside.lift; inside.group.position.y = wayMesh.position.y = inside.lift; wayMesh.position.y += .08; for (const m in folkM) folkM[m].position.y = inside.lift; dig(inside); }
-  const see = [inside, ...L], off = new Set(see.flatMap(r => [r.key, r.fl])); if (inside.fl === 'SCC') { if (me.y > 22 || me.x < 27.5 || me.y > -3) off.add('BIC'); } else if (see.some(r => ['SCC', 'SSC1', 'SSC3'].includes(r.fl))) off.add('BIC'); if (inside.fl === 'SRC1') off.add('SSC'); for (const s in shells) shells[s].visible = !off.has(s); // hide the outside walls of the buildings you are looking through
+  const see = [inside, ...L], off = new Set(see.flatMap(r => [r.key, r.fl])); if (inside.fl === 'SCC') { if (me.y > 22 || me.x < 27.5 || me.y > -3) off.add('BIC'); } else if (see.some(r => ['SCC', 'SSC1', 'SSC3', 'BIC1'].includes(r.fl))) off.add('BIC'); if (inside.fl === 'SRC1') off.add('SSC'); for (const s in shells) shells[s].visible = !off.has(s); // hide the outside walls of the buildings you are looking through
 }
 // Stairs you walk up and down: the floor at the other end is drawn in place, and halfway the bird belongs to it
 const along = (t, u, v = 0) => [t.x + Math.cos(t.a) * u - Math.sin(t.a) * v, t.y + Math.sin(t.a) * u + Math.cos(t.a) * v];
-const onStair = (x, y) => { for (const t of inside.stairs) { const c = Math.cos(t.a), s = Math.sin(t.a), u = (x - t.x) * c + (y - t.y) * s, v = (y - t.y) * c - (x - t.x) * s; if (u > 0 && u < t.l && Math.abs(v) < t.w / 2) return [t, u]; } return null; };
-const stairH = (x, y) => { const o = onStair(x, y); if (!o) return 0; const [t, u] = o; return t.up ? t.rise * u / t.l + .1 * Math.min(1, u) : -t.rise * (1 - u / t.l) + .1 * Math.min(1, t.l - u); };
+const onStair = (x, y) => { for (const t of inside.stairs) { const c = Math.cos(t.a), s = Math.sin(t.a), u = (x - t.x) * c + (y - t.y) * s, v = (y - t.y) * c - (x - t.x) * s; if (u > 0 && u < t.l + (t.land || 0) && Math.abs(v) < t.w / 2) return [t, !t.land ? u : u > t.l ? t.l : v < 0 ? u : 2 * t.l - u, t.land ? 2 * t.l : t.l]; } return null; }; // the stairs, how far up them, how long they are
+const stairH = (x, y) => { const o = onStair(x, y); if (!o) return 0; const [t, u, l] = o; return t.up ? t.rise * u / l + .1 * Math.min(1, u) : -t.rise * (1 - u / l) + .1 * Math.min(1, l - u); };
 function climb() {
-  const o = !race && onStair(me.x, me.y); if (!o || (o[0].up ? o[1] < o[0].l / 2 + .2 : o[1] > o[0].l / 2 - .2)) return;
+  const o = !race && onStair(me.x, me.y); if (!o || (o[0].up ? o[1] < o[2] / 2 + .2 : o[1] > o[2] / 2 - .2)) return;
   const f = find, was = inside, r = interior(o[0].to); r.keep = was.keep; unjoin(); inside = r; r.group.visible = true; me.g = stairH(me.x, me.y); way = null; wayMesh.visible = spotMesh.visible = false; r.room = '';
   walkway.position.y = r.def.lv > 1 ? -TH - .02 : 0; walkway.visible = r.def.lv > 1; toast(`${r.key}, level ${r.def.lv}`); goal(); if (f) guide(f);
 }
@@ -656,7 +656,8 @@ function stackFloors() {
 }
 function unstack() { for (const r of stacked) r.group.visible = false; stacked = []; }
 function dig(r) {
-  pits.value.forEach((v, i) => { const p = r.lift ? null : r.voids[i]; p ? v.set(Math.min(...p.map(q => q[0])), Math.min(...p.map(q => -q[1])), Math.max(...p.map(q => q[0])), Math.max(...p.map(q => -q[1]))) : v.set(0, 0, 0, 0); });
+  const V = r.lift ? [] : r.voids.length > 4 ? r.voids.map(p => [Math.hypot(p[0][0] - me.x, p[0][1] - me.y), p]).sort((a, b) => a[0] - b[0]).map(e => e[1]) : r.voids; // the four closest
+  pits.value.forEach((v, i) => { const p = V[i]; p ? v.set(Math.min(...p.map(q => q[0])), Math.min(...p.map(q => -q[1])), Math.max(...p.map(q => q[0])), Math.max(...p.map(q => -q[1]))) : v.set(0, 0, 0, 0); });
 }
 function show(k, [x, y], yaw) { // put the bird on a floor, whichever floor it was on before
   unstack(); me.g = 0;
@@ -671,7 +672,7 @@ function enter(k) { if (race || inside) return; const d = INSIDE[k], f = find?.k
 // ways off this floor: [spot, floor it leads to, spot there, facing there, stairs?]
 const waysOut = fl => LINKS.flatMap(([a, p, pa, b, q, qa, st], i) => a === fl ? [[p, b, q, qa, st, i]] : b === fl ? [[q, a, p, pa, st, i]] : []);
 function hopTo(from, to) { const seen = new Set([from]); let q = waysOut(from).map(w => [w, w]); while (q.length) { const nx = []; for (const [first, w] of q) { if (w[1] === to) return first; if (seen.has(w[1])) continue; seen.add(w[1]); nx.push(...waysOut(w[1]).map(z => [first, z])); } q = nx; } return null; }
-const wayName = w => { const d = INSIDE[w[1]]; if (w[1] === 'SCC') return 'Walk into BIC level 1'; return w[4] ? `Take the stairs to ${d.b === inside?.key ? '' : d.b + ' '}level ${d.lv}` : `Walk into ${d.b}`; };
+const wayName = w => { const d = INSIDE[w[1]]; if (!w[4] && (w[1] === 'SCC' || w[1] === 'BIC1')) return 'Walk into BIC level 1'; return w[4] ? `Take the stairs to ${d.b === inside?.key ? '' : d.b + ' '}level ${d.lv}` : `Walk into ${d.b}`; };
 function cross(w) { const f = find; show(w[1], w[2], w[3]); goal(); if (f) guide(f); }
 function leave(quiet) {
   const r = inside; if (!r) return; unjoin(); unstack(); me.g = 0; for (const s in shells) shells[s].visible = true; walkway.position.y = 0; walkway.visible = true; inside = null; find = way = null; wayMesh.visible = spotMesh.visible = false; pits.value.forEach(v => v.set(0, 0, 0, 0)); for (const m in folkM) folkM[m].position.y = 0; r.group.visible = false; shells.BIC.visible = shells[r.key].visible = true; const p = PLACES.find(q => q.k === r.key), d = INSIDE[r.key]; Object.assign(me, { x: p.door[0], y: p.door[1], h: 0, vh: 0, vx: 0, vy: 0, a: d.yaw + Math.PI }); Object.assign(look, { yaw: me.a, pitch: .2, dist: r.keep, idle: 9 });
@@ -722,7 +723,7 @@ function guide(f) {
     for (let d = 1; d < 5; d++) { const nx = []; for (const i of ring) for (const o of D8) if (c[i + o] === 5) { c[i + o] = d; nx.push(i + o); } ring = nx; }
     const ok = new Uint8Array(N), q = [cell(...I.def.spot)]; ok[q[0]] = 1; while (q.length) { const i = q.pop(); for (const o of [1, -1, w, -w]) if (c[i + o] > 1 && !ok[i + o]) { ok[i + o] = 1; q.push(i + o); } } I.room3 = { c, ok };
   }
-  const hop = f.fl === I.fl ? null : hopTo(I.fl, f.fl), goals = hop ? [[f.label, ...(hop[4] ? (t => along(t, t.up ? .85 : .15))(I.stairs.find(t => t.to === hop[1] && t.id === hop[5])) : hop[0])]] : I.spots; const { c, ok } = I.room3, snap = (x, y, R) => { let b = -1, bd = R; const n = R * 4 | 0, m = cell(x, y); for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) { const d = Math.hypot(i, j) / 4, q = m + j * w + i; if (d < bd && ok[q]) { bd = d; b = q; } } return b; };
+  const hop = f.fl === I.fl ? null : hopTo(I.fl, f.fl), goals = hop ? [[f.label, ...(hop[4] ? (t => t.land ? along(t, .85, (t.up ? -1 : 1) * t.w / 4) : along(t, t.up ? .85 : .15))(I.stairs.find(t => t.to === hop[1] && t.id === hop[5])) : hop[0])]] : I.spots; const { c, ok } = I.room3, snap = (x, y, R) => { let b = -1, bd = R; const n = R * 4 | 0, m = cell(x, y); for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) { const d = Math.hypot(i, j) / 4, q = m + j * w + i; if (d < bd && ok[q]) { bd = d; b = q; } } return b; };
   const dist = new Int32Array(N).fill(1e9), next = new Int32Array(N).fill(-1), B = [], push = (i, d) => (B[d] ??= []).push(i); for (const [l, x, y] of goals) if (l === f.label) { const i = snap(x, y, 6); if (i >= 0) { dist[i] = 0; push(i, 0); } }
   for (let d = 0; d < B.length; d++) { const b = B[d]; if (!b) continue; for (const i of b) if (dist[i] === d) D8.forEach((o, n) => { const j = i + o; if (!ok[j] || (n > 3 && !(ok[i + (n === 4 || n === 5 ? w : -w)] && ok[i + (n === 4 || n === 6 ? 1 : -1)]))) return; const e = d + (n < 4 ? 10 : 14) + (5 - c[j]) * 5; if (e < dist[j]) { dist[j] = e; next[j] = i; push(j, e); } }); B[d] = null; }
   find = f; way = { at: 0, m: 0, next, XY, snap, L: null, hop }; drawWay();
