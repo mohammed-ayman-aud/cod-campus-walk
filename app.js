@@ -645,11 +645,14 @@ function climb() {
 }
 let stacked = []; // floors drawn above or below through a stairwell
 function stackFloors() {
-  const near = inside.stairs.filter(t => { const [x, y] = along(t, t.l / 2); return Math.hypot(x - me.x, y - me.y) < 20; }), now = near.map(t => interior(t.to)), shown = [inside, ...joined];
+  const near = inside.stairs.filter(t => { const [x, y] = along(t, t.l / 2); return Math.hypot(x - me.x, y - me.y) < (inside.fl === 'SSC3' ? 44 : 20); }), now = near.map(t => interior(t.to)), shown = [inside, ...joined];
+  const past = near.flatMap((t, i) => now[i].stairs.filter(q => q.id !== t.id && q.up === t.up && !shown.includes(interior(q.to)) && Math.hypot(q.x - t.x, q.y - t.y) < 12).map(q => [q, now[i], interior(q.to)])); // the flight after that, in the same stairwell
+  now.push(...past.map(p => p[2]));
   for (const r of stacked) if (!now.includes(r) && !shown.includes(r)) r.group.visible = false; stacked = now;
   for (const r of [...shown, ...now]) { r.high.visible = r.deep.visible = true; for (const t of r.stairs) t.shut.visible = true; }
   near.forEach((t, i) => { const r = now[i]; r.group.visible = true; r.group.position.y = inside.lift + (t.up ? t.rise : -t.rise); (t.up ? r : inside).deep.visible = false; (t.up ? inside : r).high.visible = t.up; for (const q of [...inside.stairs, ...r.stairs]) if (q.id === t.id) q.shut.visible = false; });
-  dig(inside.lift ? now.find((r, i) => !near[i].up && !r.lift) || inside : inside);
+  for (const [t, m, r] of past) { r.group.visible = true; r.group.position.y = m.group.position.y + (t.up ? t.rise : -t.rise); (t.up ? r : m).deep.visible = false; r.high.visible = t.up; for (const q of [...m.stairs, ...r.stairs]) if (q.id === t.id) q.shut.visible = false; }
+  dig(inside.lift ? now.find((r, i) => near[i] && !near[i].up && !r.lift) || inside : inside);
 }
 function unstack() { for (const r of stacked) r.group.visible = false; stacked = []; }
 function dig(r) {
