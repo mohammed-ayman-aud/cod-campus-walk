@@ -42,11 +42,15 @@ function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h
 addEventListener('resize', resize); resize();
 
 /* ---------- helpers ---------- */
-function tex(w, h, draw, rep = true) {
-  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+// Pictures are drawn on a canvas, sent to the graphics chip and then let go: phones close a page that keeps both copies.
+const drawn = new Set();
+function tex(w, h, draw, rep = true, k = 1) { // k = share of the full size to keep
+  const c = document.createElement('canvas'), redo = () => { c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); const g = c.getContext('2d'); g.scale(c.width / w, c.height / h); draw(g, w, h); }; redo();
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  t.onUpdate = () => { c.width = c.height = 0; }; drawn.add(redo); t.addEventListener('dispose', () => drawn.delete(redo));
   if (rep) t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
 }
+$('view').addEventListener('webglcontextrestored', () => { for (const redo of drawn) redo(); renderer.shadowMap.needsUpdate = true; }); // the graphics chip was reset, for example while the phone slept
 class Geo { // collects triangles that share one material
   constructor() { this.p = []; this.n = []; this.u = []; this.c = []; }
   quad(a, b, c, d, n, uv, col) {
@@ -96,8 +100,8 @@ function geoOf(g) { const m = g.mesh(new THREE.MeshBasicMaterial(), false); scen
 
 /* ---------- facades: one 24 m wide tile, full building height, with a matching night-lights tile ---------- */
 function facade(kind, H) {
-  const W = 1024, Hp = 512, m = Hp / H, sx = W / 24, lit = document.createElement('canvas'); lit.width = W; lit.height = Hp;
-  const L = lit.getContext('2d'); L.fillStyle = '#000'; L.fillRect(0, 0, W, Hp);
+  const W = 1024, Hp = 512, m = Hp / H, sx = W / 24, lit = document.createElement('canvas'), lk = touch ? .5 : 1; lit.width = W * lk; lit.height = Hp * lk;
+  const L = lit.getContext('2d'); L.scale(lk, lk); L.fillStyle = '#000'; L.fillRect(0, 0, W, Hp);
   const map = tex(W, Hp, g => {
     const R = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x * sx, Hp - (y + h) * m, w * sx, h * m); };
     const glass = (x, y, w, h, tint = ['#8fb9cf', '#3f6377'], p = .55) => {
@@ -184,7 +188,7 @@ const at = (g, x, y) => { const c = cell(x, y); return c < 0 ? 0 : g[c]; };
 function raster(draw) {
   const c = document.createElement('canvas'); c.width = GW; c.height = GH; const g = c.getContext('2d', { willReadFrequently: true });
   g.setTransform(2, 0, 0, -2, -BIG.x0 * 2, BIG.y1 * 2); g.lineCap = g.lineJoin = 'round'; draw(g);
-  const d = g.getImageData(0, 0, GW, GH).data, o = new Uint8Array(GW * GH); for (let i = 0; i < o.length; i++) o[i] = d[i * 4 + 3] > 127 ? 1 : 0; return o;
+  const d = g.getImageData(0, 0, GW, GH).data, o = new Uint8Array(GW * GH); for (let i = 0; i < o.length; i++) o[i] = d[i * 4 + 3] > 127 ? 1 : 0; c.width = c.height = 0; return o;
 }
 const trace = (g, rings) => { g.beginPath(); for (const r of rings) { r.forEach((p, i) => i ? g.lineTo(...p) : g.moveTo(...p)); g.closePath(); } };
 const stroke = (g, L, w) => { g.beginPath(); L.forEach((p, i) => i ? g.lineTo(...p) : g.moveTo(...p)); g.lineWidth = w; g.stroke(); };
@@ -615,9 +619,18 @@ function visit(p) { if (!save.stamps.includes(p.k)) { save.stamps.push(p.k); sto
 
 /* ---------- going inside ---------- */
 const rooms3d = {}, crowdN = 16; let walkers = [];
-function interior(k) { return rooms3d[k] ??= (() => { const r = buildInterior(k, D.b.find(b => b.k === INSIDE[k].b), { tex, lift, shapeOf }); r.fl = k; r.key = INSIDE[k].b; r.lift = r.def.lift || 0; r.group.position.y = r.lift; r.map = floorMap(r); scene.add(r.group); return r; })(); }
+let uses = 0;
+function interior(k) {
+  let r = rooms3d[k]; if (!r) { r = rooms3d[k] = buildInterior(k, D.b.find(b => b.k === INSIDE[k].b), { tex, lift, shapeOf, small: touch }); r.fl = k; r.key = INSIDE[k].b; r.lift = r.def.lift || 0; r.group.position.y = r.lift; scene.add(r.group); }
+  r.used = ++uses; return r;
+}
+function tidy() { // let go of the floors left longest ago; they are built again on the next visit
+  const L = Object.values(rooms3d), idle = L.filter(r => r !== inside && !joined.includes(r) && !stacked.includes(r)).sort((a, b) => b.used - a.used);
+  for (const r of idle.slice(touch ? 2 : 6)) { scene.remove(r.group); r.group.traverse(m => { m.geometry?.dispose(); m.material?.map?.dispose(); m.material?.dispose(); }); delete rooms3d[r.fl]; }
+}
+const floorC = document.createElement('canvas'); let floorOf = '';
 function floorMap(r) { // same scale as the campus map, so the round map just swaps pictures
-  const c = document.createElement('canvas'); c.width = mapC.width; c.height = mapC.height; const g = c.getContext('2d'); g.globalAlpha = .45; g.drawImage(mapC, 0, 0); g.globalAlpha = 1; g.setTransform(MS, 0, 0, -MS, -WORLD.x0 * MS, WORLD.y1 * MS);
+  const c = floorC; if (floorOf === r.fl) return c; floorOf = r.fl; c.width = mapC.width; c.height = mapC.height; const g = c.getContext('2d'); g.globalAlpha = .45; g.drawImage(mapC, 0, 0); g.globalAlpha = 1; g.setTransform(MS, 0, 0, -MS, -WORLD.x0 * MS, WORLD.y1 * MS);
   trace(g, r.outline); g.fillStyle = '#f7f3e8'; g.fill('evenodd'); for (const [q, col] of r.floors) { trace(g, [q]); g.fillStyle = col; g.fill(); } for (const q of r.shut) { trace(g, [q]); g.fillStyle = '#c9c4b6'; g.fill(); } g.strokeStyle = '#0a3323'; for (const [a, b] of r.walls) stroke(g, [a, b], .45); return c;
 }
 const fade = f => { const e = $('fade'); if (calm) return f(); e.classList.add('on'); setTimeout(() => { f(); e.classList.remove('on'); }, 220); };
@@ -646,7 +659,7 @@ function climb() {
 let stacked = []; // floors drawn above or below through a stairwell
 function stackFloors() {
   const near = inside.stairs.filter(t => { const [x, y] = along(t, t.l / 2); return Math.hypot(x - me.x, y - me.y) < (inside.fl === 'SSC3' ? 44 : 20); }), now = near.map(t => interior(t.to)), shown = [inside, ...joined];
-  const past = near.flatMap((t, i) => now[i].stairs.filter(q => q.id !== t.id && q.up === t.up && !shown.includes(interior(q.to)) && Math.hypot(q.x - t.x, q.y - t.y) < 12).map(q => [q, now[i], interior(q.to)])); // the flight after that, in the same stairwell
+  const past = near.flatMap((t, i) => now[i].stairs.filter(q => q.id !== t.id && q.up === t.up && Math.hypot(q.x - t.x, q.y - t.y) < 12 && !shown.includes(interior(q.to))).map(q => [q, now[i], interior(q.to)])); // the flight after that, in the same stairwell
   now.push(...past.map(p => p[2]));
   for (const r of stacked) if (!now.includes(r) && !shown.includes(r)) r.group.visible = false; stacked = now;
   for (const r of [...shown, ...now]) { r.high.visible = r.deep.visible = true; for (const t of r.stairs) t.shut.visible = true; }
@@ -686,7 +699,7 @@ function throughSide(d) {
   const f = find && (find.fl === d[0] || hopTo(d[0], find.fl)) ? find : null; setDest(null); show(d[0], d[4], d[3]); goal(); if (f) guide(f);
 }
 function threshold() {
-  if (inside) { climb(); joinFloors(); stackFloors(); }
+  if (inside) { climb(); joinFloors(); stackFloors(); } tidy();
   const g = doorNear(), n = g?.side ? (inside ? `Go outside by ${g.side[1]}` : `Go inside by ${g.side[1]}`) : Array.isArray(g) ? wayName(g) : g === 'out' ? 'Go outside' : g && 'Go inside ' + g, b = $('door'); if (n !== near2) { near2 = n; b.hidden = !n; if (n) b.textContent = n; }
   if (inside?.fl === 'SCC') { const n = me.y > 22; if (n !== inside.north) { inside.north = n; goal(); } } // the hallway to BIC runs under it
   if (inside) { const q = inside.rooms.find(r => Math.hypot(r.c[0] - me.x, r.c[1] - me.y) < 5.5), l = q?.label ? 'You’re by ' + (/^(Classroom|Lab|Computer lab)$/.test(q.label) ? 'a ' + q.label.toLowerCase() : 'the ' + q.label).replace(/the (\d)/, 'room $1') + '.' : ''; if (l !== inside.room) { inside.room = l; goal(); } }
@@ -779,7 +792,7 @@ function paintMap() {
 }
 const CENTER = { BIC: [115, 39], SRC: [-44, 108], SCC: [28, -22], HSC: [-239, 108], SSC: [43, 90], Plaza: [142, 106], Prairie: [-226, -40] };
 let lastFocus; function openMap(typing) {
-  if (race) return toast('No time for maps, follow the green line'); keys.clear(); lastFocus = document.activeElement; const c = $('sheet').firstElementChild, g = c.getContext('2d'); c.width = mapC.width; c.height = mapC.height; g.drawImage(inside ? inside.map : mapC, 0, 0);
+  if (race) return toast('No time for maps, follow the green line'); keys.clear(); lastFocus = document.activeElement; const c = $('sheet').firstElementChild, g = c.getContext('2d'); c.width = mapC.width; c.height = mapC.height; g.drawImage(inside ? floorMap(inside) : mapC, 0, 0);
   const RL = (way || route)?.L; if (RL) { g.strokeStyle = way ? '#4f9a00' : '#b7e02f'; g.lineWidth = way ? 5 : 11; g.lineCap = g.lineJoin = 'round'; g.beginPath(); RL.forEach(p => g.lineTo(mx(p[0]), my(p[1]))); g.stroke(); }
   const pos = (e, x, y) => { e.style.left = mx(x) / mapC.width * 100 + '%'; e.style.top = my(y) / mapC.height * 100 + '%'; return e; }, go = p => () => { closeMap(); setDest(p); };
   $('pins').replaceChildren(pos(document.createElement('i'), me.x, me.y), ...PLACES.map(p => { const b = document.createElement('button'); b.textContent = p.k; b.title = p.n; b.onclick = go(p); return pos(b, ...CENTER[p.k]); }));
@@ -788,7 +801,7 @@ let lastFocus; function openMap(typing) {
 }
 function closeMap() { $('map').hidden = true; lastFocus?.blur?.(); } $('bClose').onclick = closeMap; $('mini').onclick = () => openMap();
 function mini() {
-  const c = $('mini').firstElementChild, g = c.getContext('2d'), s = inside ? 1.5 : .62; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#a9c98a'; g.fillRect(0, 0, 300, 300); g.translate(150, 150); g.rotate(look.yaw - Math.PI / 2); g.scale(s, s); g.translate(-mx(me.x), -my(me.y)); g.drawImage(inside ? inside.map : mapC, 0, 0);
+  const c = $('mini').firstElementChild, g = c.getContext('2d'), s = inside ? 1.5 : .62; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#a9c98a'; g.fillRect(0, 0, 300, 300); g.translate(150, 150); g.rotate(look.yaw - Math.PI / 2); g.scale(s, s); g.translate(-mx(me.x), -my(me.y)); g.drawImage(inside ? floorMap(inside) : mapC, 0, 0);
   const RL = (way || route)?.L; if (RL) { g.strokeStyle = way ? '#4f9a00' : '#b7e02f'; g.lineWidth = way ? 5 : 15; g.lineJoin = 'round'; g.beginPath(); RL.forEach(p => g.lineTo(mx(p[0]), my(p[1]))); g.stroke(); }
   g.translate(mx(me.x), my(me.y)); g.rotate(-me.a); if (inside) g.scale(.5, .5); g.fillStyle = '#fff'; g.strokeStyle = '#0a3323'; g.lineWidth = 6; g.beginPath(); g.moveTo(26, 0); g.lineTo(-17, 16); g.lineTo(-8, 0); g.lineTo(-17, -16); g.closePath(); g.stroke(); g.fill();
 }
@@ -833,7 +846,7 @@ function step(dt) {
 }
 let frame = 0, last = 0, slow = 0, n = 0, paused = false;
 function tick(now) {
-  if (paused) return; const raw = (now - last) / 1000; last = now; const dt = Math.min(.05, raw || .016); step(dt); renderer.render(scene, cam);
+  if (paused) return; const raw = (now - last) / 1000; last = now; const dt = Math.min(.05, raw || .016); step(dt); renderer.shadowMap.autoUpdate = !inside; if (inside && frame % 30 === 0) renderer.shadowMap.needsUpdate = true; renderer.render(scene, cam);
   if (raw < .5) { slow += raw; if (++n === 60) { const f = slow / 60; if (f > .03 && dpr > .7) { dpr = Math.max(.7, dpr * .82); renderer.setPixelRatio(dpr); resize(); } n = slow = 0; } } requestAnimationFrame(tick);
 }
 
