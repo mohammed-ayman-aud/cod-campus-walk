@@ -576,13 +576,16 @@ let joined = [];
 const indoorAt = (x, y) => { const c = inside.at(x, y); if (c === 1) for (const r of joined) { const d = r.at(x, y); if (d !== 1) return d; } return c; };
 const hit = (x, y) => inside ? indoorAt(x, y) : at(blocked, x, y);
 const inWorld = (x, y) => x > WORLD.x0 && x < WORLD.x1 && y > WORLD.y0 && y < WORLD.y1;
-const solid = (x, y) => { if (inside) { for (const [a, b] of [[.28, 0], [-.28, 0], [0, .28], [0, -.28]]) { const c = indoorAt(x + a, y + b); if (c === 1 || (c === 2 && me.h < .55)) return true; } return false; } if (!inWorld(x, y)) return true; const here = at(blocked, x, y); if (at(thread, x, y) && here !== 1 && here !== 3) return false; for (const [a, b] of [[.45, 0], [-.45, 0], [0, .45], [0, -.45]]) { const c = at(blocked, x + a, y + b); if (c === 1 || c === 3 || (c === 2 && me.h < 1.5)) return true; } return false; };
+const mass = (x, y) => { // 0 free, 1 something low, 2 a wall
+  if (inside) { let m = 0; for (const [a, b] of [[.28, 0], [-.28, 0], [0, .28], [0, -.28]]) { const c = indoorAt(x + a, y + b); if (c === 1 || c === 4) return 2; if (c === 2) m = 1; } return m; }
+  return !solid(x, y) ? 0 : !inWorld(x, y) || [[.45, 0], [-.45, 0], [0, .45], [0, -.45]].some(([a, b]) => at(blocked, x + a, y + b) % 2 === 1) ? 2 : 1; };
+const solid = (x, y) => { if (inside) { for (const [a, b] of [[.28, 0], [-.28, 0], [0, .28], [0, -.28]]) { const c = indoorAt(x + a, y + b); if (c === 1 || c === 4 || (c === 2 && me.h < .55)) return true; } return false; } if (!inWorld(x, y)) return true; const here = at(blocked, x, y); if (at(thread, x, y) && here !== 1 && here !== 3) return false; for (const [a, b] of [[.45, 0], [-.45, 0], [0, .45], [0, -.45]]) { const c = at(blocked, x + a, y + b); if (c === 1 || c === 3 || (c === 2 && me.h < 1.5)) return true; } return false; };
 let toastT; function toast(s, ms = 1900) { const t = $('toast'); t.textContent = s; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms); }
 const mins = m => { const n = Math.max(1, Math.round(m / 80)); return n + ' min walk'; }; // 80 m a minute
 function goal() {
   const g = $('goal'), b = document.createElement('b'), s = document.createElement('span');
   if (race) { b.textContent = 'Get to ' + race.p.k; s.textContent = `${race.p.n}, ${Math.round(route?.m || 0)} m`; }
-  else if (find && way) { b.textContent = find.name; s.textContent = way.hop ? way.m < 1.8 ? wayName(way.hop) : `${Math.round(way.m)} m along the green line to ${way.hop[4] ? 'the stairs, then ' + (INSIDE[way.hop[1]].b === inside.key ? '' : INSIDE[way.hop[1]].b + ' ') + 'level ' + INSIDE[way.hop[1]].lv : INSIDE[way.hop[1]].b}` : `${Math.round(way.m)} m, follow the green line`; }
+  else if (find && way) { b.textContent = find.name; s.textContent = way.hop ? way.m < 1.8 && !way.hop[4] ? wayName(way.hop) : `${Math.round(way.m)} m along the green line to ${way.hop[4] ? 'the stairs, then ' + (INSIDE[way.hop[1]].b === inside.key ? '' : INSIDE[way.hop[1]].b + ' ') + 'level ' + INSIDE[way.hop[1]].lv : INSIDE[way.hop[1]].b}` : `${Math.round(way.m)} m, follow the green line`; }
   else if (find && dest) { b.textContent = find.name; s.textContent = atDoor() ? `Go inside ${dest.k} and the line carries on` : `${Math.round(route?.m || 0)} m to ${dest.k}, ${mins(route?.m || 0)}`; }
   else if (dest) { b.textContent = dest.n; s.textContent = `${Math.round(route?.m || 0)} m, ${mins(route?.m || 0)}`; }
   else if (inside?.fl === 'SCC' && me.y > 22) { b.textContent = 'Berg Instructional Center'; s.textContent = `Level 1. ${inside.room || 'The halls lead to the SCC, SRC and SSC.'}`; }
@@ -631,10 +634,29 @@ function joinFloors() { // show the floors on the far side of nearby openings, a
   if (joined.at0 !== inside || joined.n !== joined.length) { joined.at0 = inside; joined.n = joined.length; for (const r of joined) r.group.position.y = inside.lift; inside.group.position.y = wayMesh.position.y = inside.lift; wayMesh.position.y += .08; for (const m in folkM) folkM[m].position.y = inside.lift; dig(inside); }
   const see = [inside, ...L], off = new Set(see.flatMap(r => [r.key, r.fl])); if (inside.fl === 'SCC') { if (me.y > 22 || me.x < 27.5 || me.y > -3) off.add('BIC'); } else if (see.some(r => ['SCC', 'SSC1', 'SSC3'].includes(r.fl))) off.add('BIC'); if (inside.fl === 'SRC1') off.add('SSC'); for (const s in shells) shells[s].visible = !off.has(s); // hide the outside walls of the buildings you are looking through
 }
+// Stairs you walk up and down: the floor at the other end is drawn in place, and halfway the bird belongs to it
+const along = (t, u, v = 0) => [t.x + Math.cos(t.a) * u - Math.sin(t.a) * v, t.y + Math.sin(t.a) * u + Math.cos(t.a) * v];
+const onStair = (x, y) => { for (const t of inside.stairs) { const c = Math.cos(t.a), s = Math.sin(t.a), u = (x - t.x) * c + (y - t.y) * s, v = (y - t.y) * c - (x - t.x) * s; if (u > 0 && u < t.l && Math.abs(v) < t.w / 2) return [t, u]; } return null; };
+const stairH = (x, y) => { const o = onStair(x, y); if (!o) return 0; const [t, u] = o; return t.up ? t.rise * u / t.l + .1 * Math.min(1, u) : -t.rise * (1 - u / t.l) + .1 * Math.min(1, t.l - u); };
+function climb() {
+  const o = !race && onStair(me.x, me.y); if (!o || (o[0].up ? o[1] < o[0].l / 2 + .2 : o[1] > o[0].l / 2 - .2)) return;
+  const f = find, was = inside, r = interior(o[0].to); r.keep = was.keep; unjoin(); inside = r; r.group.visible = true; me.g = stairH(me.x, me.y); way = null; wayMesh.visible = spotMesh.visible = false; r.room = '';
+  walkway.position.y = r.def.lv > 1 ? -TH - .02 : 0; walkway.visible = r.def.lv > 1; toast(`${r.key}, level ${r.def.lv}`); goal(); if (f) guide(f);
+}
+let stacked = []; // floors drawn above or below through a stairwell
+function stackFloors() {
+  const near = inside.stairs.filter(t => { const [x, y] = along(t, t.l / 2); return Math.hypot(x - me.x, y - me.y) < 20; }), now = near.map(t => interior(t.to)), shown = [inside, ...joined];
+  for (const r of stacked) if (!now.includes(r) && !shown.includes(r)) r.group.visible = false; stacked = now;
+  for (const r of [...shown, ...now]) { r.high.visible = r.deep.visible = true; for (const t of r.stairs) t.shut.visible = true; }
+  near.forEach((t, i) => { const r = now[i]; r.group.visible = true; r.group.position.y = inside.lift + (t.up ? t.rise : -t.rise); (t.up ? r : inside).deep.visible = false; (t.up ? inside : r).high.visible = t.up; for (const q of [...inside.stairs, ...r.stairs]) if (q.id === t.id) q.shut.visible = false; });
+  dig(inside.lift ? now.find((r, i) => !near[i].up && !r.lift) || inside : inside);
+}
+function unstack() { for (const r of stacked) r.group.visible = false; stacked = []; }
 function dig(r) {
   pits.value.forEach((v, i) => { const p = r.lift ? null : r.voids[i]; p ? v.set(Math.min(...p.map(q => q[0])), Math.min(...p.map(q => -q[1])), Math.max(...p.map(q => q[0])), Math.max(...p.map(q => -q[1]))) : v.set(0, 0, 0, 0); });
 }
 function show(k, [x, y], yaw) { // put the bird on a floor, whichever floor it was on before
+  unstack(); me.g = 0;
   const r = interior(k), o = inside; if (o) o.group.visible = false; else r.keep = look.dist; if (o) r.keep = o.keep; inside = r; r.group.visible = true; way = null; wayMesh.visible = spotMesh.visible = false; wayMesh.position.y = .08 + r.lift; for (const m in folkM) folkM[m].position.y = r.lift;
   dig(r);
   Object.assign(me, { x, y, h: 0, vh: 0, vx: 0, vy: 0, a: yaw }); Object.assign(look, { yaw, pitch: .15, dist: 4.8, idle: 9 }); r.room = '';
@@ -644,23 +666,23 @@ function show(k, [x, y], yaw) { // put the bird on a floor, whichever floor it w
 }
 function enter(k) { if (race || inside) return; const d = INSIDE[k], f = find?.k === d.b ? find : null; setDest(null); show(k, d.spot, d.yaw); goal(); if (f) guide(f); }
 // ways off this floor: [spot, floor it leads to, spot there, facing there, stairs?]
-const waysOut = fl => LINKS.flatMap(([a, p, pa, b, q, qa, st]) => a === fl ? [[p, b, q, qa, st]] : b === fl ? [[q, a, p, pa, st]] : []);
+const waysOut = fl => LINKS.flatMap(([a, p, pa, b, q, qa, st], i) => a === fl ? [[p, b, q, qa, st, i]] : b === fl ? [[q, a, p, pa, st, i]] : []);
 function hopTo(from, to) { const seen = new Set([from]); let q = waysOut(from).map(w => [w, w]); while (q.length) { const nx = []; for (const [first, w] of q) { if (w[1] === to) return first; if (seen.has(w[1])) continue; seen.add(w[1]); nx.push(...waysOut(w[1]).map(z => [first, z])); } q = nx; } return null; }
 const wayName = w => { const d = INSIDE[w[1]]; if (w[1] === 'SCC') return 'Walk into BIC level 1'; return w[4] ? `Take the stairs to ${d.b === inside?.key ? '' : d.b + ' '}level ${d.lv}` : `Walk into ${d.b}`; };
 function cross(w) { const f = find; show(w[1], w[2], w[3]); goal(); if (f) guide(f); }
 function leave(quiet) {
-  const r = inside; if (!r) return; unjoin(); for (const s in shells) shells[s].visible = true; walkway.position.y = 0; walkway.visible = true; inside = null; find = way = null; wayMesh.visible = spotMesh.visible = false; pits.value.forEach(v => v.set(0, 0, 0, 0)); for (const m in folkM) folkM[m].position.y = 0; r.group.visible = false; shells.BIC.visible = shells[r.key].visible = true; const p = PLACES.find(q => q.k === r.key), d = INSIDE[r.key]; Object.assign(me, { x: p.door[0], y: p.door[1], h: 0, vh: 0, vx: 0, vy: 0, a: d.yaw + Math.PI }); Object.assign(look, { yaw: me.a, pitch: .2, dist: r.keep, idle: 9 });
+  const r = inside; if (!r) return; unjoin(); unstack(); me.g = 0; for (const s in shells) shells[s].visible = true; walkway.position.y = 0; walkway.visible = true; inside = null; find = way = null; wayMesh.visible = spotMesh.visible = false; pits.value.forEach(v => v.set(0, 0, 0, 0)); for (const m in folkM) folkM[m].position.y = 0; r.group.visible = false; shells.BIC.visible = shells[r.key].visible = true; const p = PLACES.find(q => q.k === r.key), d = INSIDE[r.key]; Object.assign(me, { x: p.door[0], y: p.door[1], h: 0, vh: 0, vx: 0, vy: 0, a: d.yaw + Math.PI }); Object.assign(look, { yaw: me.a, pitch: .2, dist: r.keep, idle: 9 });
   gooseM.visible = featherM.visible = true; if (!quiet) goal();
 }
 // other outside doors: [floor, name on the door, spot outside, facing in, spot inside]
 const nearSide = () => inside ? SIDE.find(d => d[0] === inside.fl && Math.hypot(d[4][0] - me.x, d[4][1] - me.y) < 2.6) : SIDE.find(d => Math.hypot(d[2][0] - me.x, d[2][1] - me.y) < 2.8);
-const doorNear = () => { if (mode !== 'play' || race || !$('map').hidden) return ''; const sd = nearSide(); if (sd) return { side: sd }; if (inside) { const w = waysOut(inside.fl).find(w => (w[4] || !opens(inside.fl).some(o => o[0] === w[1] || o[1] === w[1])) && Math.hypot(w[0][0] - me.x, w[0][1] - me.y) < 2.4); return w || (Math.hypot(inside.def.gap[0] - me.x, inside.def.gap[1] - me.y) < 7 ? 'out' : ''); } return PLACES.find(p => INSIDE[p.k] && Math.hypot(p.door[0] - me.x, p.door[1] - me.y) < 6)?.k || ''; };
+const doorNear = () => { if (mode !== 'play' || race || !$('map').hidden) return ''; const sd = nearSide(); if (sd) return { side: sd }; if (inside) { const w = waysOut(inside.fl).find(w => (!w[4] && !opens(inside.fl).some(o => o[0] === w[1] || o[1] === w[1])) && Math.hypot(w[0][0] - me.x, w[0][1] - me.y) < 2.4); return w || (Math.hypot(inside.def.gap[0] - me.x, inside.def.gap[1] - me.y) < 7 ? 'out' : ''); } return PLACES.find(p => INSIDE[p.k] && Math.hypot(p.door[0] - me.x, p.door[1] - me.y) < 6)?.k || ''; };
 function throughSide(d) {
   if (inside) { leave(true); Object.assign(me, { x: d[2][0], y: d[2][1], a: d[3] + Math.PI }); me.g = groundAt(me.x, me.y); look.yaw = me.a; return goal(); }
   const f = find && (find.fl === d[0] || hopTo(d[0], find.fl)) ? find : null; setDest(null); show(d[0], d[4], d[3]); goal(); if (f) guide(f);
 }
 function threshold() {
-  if (inside) joinFloors();
+  if (inside) { climb(); joinFloors(); stackFloors(); }
   const g = doorNear(), n = g?.side ? (inside ? `Go outside by ${g.side[1]}` : `Go inside by ${g.side[1]}`) : Array.isArray(g) ? wayName(g) : g === 'out' ? 'Go outside' : g && 'Go inside ' + g, b = $('door'); if (n !== near2) { near2 = n; b.hidden = !n; if (n) b.textContent = n; }
   if (inside?.fl === 'SCC') { const n = me.y > 22; if (n !== inside.north) { inside.north = n; goal(); } } // the hallway to BIC runs under it
   if (inside) { const q = inside.rooms.find(r => Math.hypot(r.c[0] - me.x, r.c[1] - me.y) < 5.5), l = q?.label ? 'You’re by ' + (/^(Classroom|Lab|Computer lab)$/.test(q.label) ? 'a ' + q.label.toLowerCase() : 'the ' + q.label).replace(/the (\d)/, 'room $1') + '.' : ''; if (l !== inside.room) { inside.room = l; goal(); } }
@@ -693,11 +715,11 @@ function seek(r) { closeMap(); if (inside && (inside.fl === r.fl || hopTo(inside
 function guide(f) {
   const I = inside, { w, h } = I, N = w * h, XY = i => [I.x0 + (i % w + .5) / 4, I.y1 - ((i / w | 0) + .5) / 4], cell = (x, y) => Math.floor((I.y1 - y) * 4) * w + Math.floor((x - I.x0) * 4), D8 = [1, -1, w, -w, w + 1, w - 1, 1 - w, -w - 1];
   if (!I.room3) { // clearance in cells, 0 to 5; the outermost cells are always wall
-    const c = new Uint8Array(N).fill(5); let ring = []; for (let i = 0; i < N; i++) if (I.at(...XY(i))) { c[i] = 0; ring.push(i); }
+    const c = new Uint8Array(N).fill(5); let ring = []; for (let i = 0; i < N; i++) if (I.at(...XY(i)) % 3) { c[i] = 0; ring.push(i); }
     for (let d = 1; d < 5; d++) { const nx = []; for (const i of ring) for (const o of D8) if (c[i + o] === 5) { c[i + o] = d; nx.push(i + o); } ring = nx; }
     const ok = new Uint8Array(N), q = [cell(...I.def.spot)]; ok[q[0]] = 1; while (q.length) { const i = q.pop(); for (const o of [1, -1, w, -w]) if (c[i + o] > 1 && !ok[i + o]) { ok[i + o] = 1; q.push(i + o); } } I.room3 = { c, ok };
   }
-  const hop = f.fl === I.fl ? null : hopTo(I.fl, f.fl), goals = hop ? [[f.label, ...hop[0]]] : I.spots; const { c, ok } = I.room3, snap = (x, y, R) => { let b = -1, bd = R; const n = R * 4 | 0, m = cell(x, y); for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) { const d = Math.hypot(i, j) / 4, q = m + j * w + i; if (d < bd && ok[q]) { bd = d; b = q; } } return b; };
+  const hop = f.fl === I.fl ? null : hopTo(I.fl, f.fl), goals = hop ? [[f.label, ...(hop[4] ? (t => along(t, t.up ? .85 : .15))(I.stairs.find(t => t.to === hop[1] && t.id === hop[5])) : hop[0])]] : I.spots; const { c, ok } = I.room3, snap = (x, y, R) => { let b = -1, bd = R; const n = R * 4 | 0, m = cell(x, y); for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) { const d = Math.hypot(i, j) / 4, q = m + j * w + i; if (d < bd && ok[q]) { bd = d; b = q; } } return b; };
   const dist = new Int32Array(N).fill(1e9), next = new Int32Array(N).fill(-1), B = [], push = (i, d) => (B[d] ??= []).push(i); for (const [l, x, y] of goals) if (l === f.label) { const i = snap(x, y, 6); if (i >= 0) { dist[i] = 0; push(i, 0); } }
   for (let d = 0; d < B.length; d++) { const b = B[d]; if (!b) continue; for (const i of b) if (dist[i] === d) D8.forEach((o, n) => { const j = i + o; if (!ok[j] || (n > 3 && !(ok[i + (n === 4 || n === 5 ? w : -w)] && ok[i + (n === 4 || n === 6 ? 1 : -1)]))) return; const e = d + (n < 4 ? 10 : 14) + (5 - c[j]) * 5; if (e < dist[j]) { dist[j] = e; next[j] = i; push(j, e); } }); B[d] = null; }
   find = f; way = { at: 0, m: 0, next, XY, snap, L: null, hop }; drawWay();
@@ -707,7 +729,7 @@ function drawWay() {
   const S = P.map((_, j) => { let x = 0, y = 0, n = 0; const r = Math.min(3, j, P.length - 1 - j); for (let k = j - r; k <= j + r; k++) { x += P[k][0]; y += P[k][1]; n++; } return [x / n, y / n]; }); way.L = S.filter((_, j) => j % 3 === 0 || j === S.length - 1); m = way.m = len(way.L); const end = P[P.length - 1];
   if (m < 1.8 && way.hop) { wayMesh.visible = false; return goal(); }
   if (m < 1.8) { const f = find; find = way = null; wayMesh.visible = spotMesh.visible = false; toast(f.kind === 'shut' ? `${f.label}. The door stays shut in here` : 'You’re at ' + f.label, 2600); return goal(); }
-  wayMesh.geometry.dispose(); wayMesh.geometry = geoOf(ribbon([way.L], .6)); wayMesh.visible = spotMesh.visible = true; spotMesh.position.set(end[0], inside.lift, -end[1]); goal();
+  wayMesh.geometry.dispose(); wayMesh.geometry = geoOf(ribbon([way.L], .6)); { const p = wayMesh.geometry.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) + stairH(p.getX(i), -p.getZ(i))); } wayMesh.visible = spotMesh.visible = true; spotMesh.position.set(end[0], inside.lift + stairH(...end), -end[1]); goal();
 }
 function hunt() {
   const q = $('q').value, [got, note, to] = search(q), row = (t, u, f) => { const b = document.createElement('button'), s = document.createElement('small'); b.type = 'button'; b.textContent = t; s.textContent = u; b.append(s); b.onclick = f; return b; }, on = !!q.trim(), n = document.createElement('p'); n.textContent = note || (got.length > 24 ? `${got.length} rooms match, here are the first 24.` : '');
@@ -769,6 +791,9 @@ function mini() {
 
 /* ---------- loop ---------- */
 const labels = PLACES.map(p => { const s = document.createElement('span'); s.textContent = p.k; $('labels').append(s); return s; }), tmp = new THREE.Vector3(), head = new THREE.Vector3(); let camD = 8;
+function unstick() { // never let the bird walk around inside a wall: put it on the nearest clear spot
+  me.vx = me.vy = 0; for (let r = .15; r < 6; r += .15) for (let a = 0; a < 6.28; a += .26) { const x = me.x + Math.cos(a) * r, y = me.y + Math.sin(a) * r; if (!solid(x, y)) { me.x = x; me.y = y; return; } }
+}
 function step(dt) {
   tNow += dt; const t = tNow; let mxv = 0, myv = 0;
   if (mode === 'play' && $('map').hidden) { const K = (...k) => k.some(q => keys.has(q)) ? 1 : 0; mxv = K('d', 'arrowright') - K('a', 'arrowleft') + stick.x; myv = K('w', 'arrowup') - K('s', 'arrowdown') - stick.y; }
@@ -776,11 +801,12 @@ function step(dt) {
   const m = Math.min(1, Math.hypot(mxv, myv)), run = keys.has('shift') || Math.hypot(stick.x, stick.y) > .92, sp = m > .05 ? (run ? 9 : 4.8) * m : 0; let wx = 0, wy = 0;
   if (sp) { const a = Math.atan2(myv, mxv) - Math.PI / 2 + look.yaw; wx = Math.cos(a) * sp; wy = Math.sin(a) * sp; let da = a - me.a; da = Math.atan2(Math.sin(da), Math.cos(da)); me.a += da * Math.min(1, dt * 12); }
   const e = 1 - Math.exp(-dt * 10); me.vx += (wx - me.vx) * e; me.vy += (wy - me.vy) * e;
-  const nx = me.x + me.vx * dt, ny = me.y + me.vy * dt, stuck = solid(me.x, me.y); if (stuck || !solid(nx, me.y)) me.x = Math.max(WORLD.x0 + 1, Math.min(WORLD.x1 - 1, nx)); else me.vx = 0; if (stuck || !solid(me.x, ny)) me.y = Math.max(WORLD.y0 + 1, Math.min(WORLD.y1 - 1, ny)); else me.vy = 0;
+  const nx = me.x + me.vx * dt, ny = me.y + me.vy * dt, stuck = solid(me.x, me.y) && mass(me.x, me.y), free = (x, y) => stuck ? mass(x, y) < 2 : !solid(x, y);
+  if (stuck === 2) unstick(); else { if (free(nx, me.y)) me.x = Math.max(WORLD.x0 + 1, Math.min(WORLD.x1 - 1, nx)); else me.vx = 0; if (free(me.x, ny)) me.y = Math.max(WORLD.y0 + 1, Math.min(WORLD.y1 - 1, ny)); else me.vy = 0; }
   if ((keys.has(' ') || hop) && me.h === 0 && mode === 'play') me.vh = 7.2; hop = false; me.vh -= 19 * dt; me.h = Math.max(0, me.h + me.vh * dt); if (me.h === 0) me.vh = 0;
-  { const q = inside ? 0 : groundAt(me.x, me.y), d = q - (me.g ?? q); if (Math.abs(d) > .5) me.h = Math.max(0, me.h - d); me.g = q; }
+  { const q = inside ? stairH(me.x, me.y) : groundAt(me.x, me.y), d = q - (me.g ?? q); if (Math.abs(d) > .5) me.h = Math.max(0, me.h - d); me.g = q; }
   const v = Math.hypot(me.vx, me.vy); me.ph += v * dt * 2.1; const sw = Math.sin(me.ph) * Math.min(1, v / 4);
-  bird.root.position.set(me.x, me.h + (inside?.lift || me.g), -me.y); bird.root.rotation.y = me.a; bird.legs[0].rotation.z = sw * .95; bird.legs[1].rotation.z = -sw * .95; bird.body.position.y = Math.abs(Math.cos(me.ph)) * .06 * Math.min(1, v / 4) + Math.sin(t * 2) * .012; bird.body.rotation.z = -v * .022; bird.head.rotation.z = Math.sin(me.ph * 2) * .06 + v * .015; bird.tail.rotation.z = me.h ? -.5 : Math.sin(t * 1.7) * .08 - v * .02; bird.wings.forEach((w, i) => w.rotation.x = (i ? -1 : 1) * (me.h ? 1 + Math.sin(t * 30) * .5 : Math.min(.25, v * .03)));
+  bird.root.position.set(me.x, me.h + (inside?.lift || 0) + me.g, -me.y); bird.root.rotation.y = me.a; bird.legs[0].rotation.z = sw * .95; bird.legs[1].rotation.z = -sw * .95; bird.body.position.y = Math.abs(Math.cos(me.ph)) * .06 * Math.min(1, v / 4) + Math.sin(t * 2) * .012; bird.body.rotation.z = -v * .022; bird.head.rotation.z = Math.sin(me.ph * 2) * .06 + v * .015; bird.tail.rotation.z = me.h ? -.5 : Math.sin(t * 1.7) * .08 - v * .02; bird.wings.forEach((w, i) => w.rotation.x = (i ? -1 : 1) * (me.h ? 1 + Math.sin(t * 30) * .5 : Math.min(.25, v * .03)));
   inside ? crowd(dt, t) : life(dt, t); spin.forEach(f => f(t)); water.material.map.offset.set(t * .008, t * .005); if (clouds && !calm) clouds.rotation.y = t * .0016;
   feathers.forEach((f, i) => { if (f.got) return; dummy.position.set(f.x, groundAt(f.x, f.y) + 1.35 + Math.sin(t * 2 + i) * .15, -f.y); dummy.rotation.set(.35, t * 1.6 + i, 0); dummy.scale.setScalar(1); dummy.updateMatrix(); featherM.setMatrixAt(i, dummy.matrix); if (mode === 'play' && !inside && Math.hypot(f.x - me.x, f.y - me.y) < 1.8) { f.got = true; save.feathers.push(f.id); store(); toast(`Feather ${save.feathers.length} of ${feathers.length}`); put(featherM, i, 0, -50, 0, 0, .001); goal(); } }); featherM.instanceMatrix.needsUpdate = true;
   if (dest) { route.at -= dt; if (route.at <= 0) { route.at = .35; drawRoute(); } routeTex.offset.y = calm ? 0 : -t * 1.2 % 1; beacon.material.opacity = .28 + Math.sin(t * 3) * .07; if (atDoor()) { const p = dest; visit(p); if (find) { } else if (race) endRace(true); else { setDest(null); toast('You’re at ' + p.n); } } }
@@ -792,9 +818,9 @@ function step(dt) {
   if (mode === 'start') { const a = 1.1 + (calm ? 0 : t * .035); cam.position.set(20 + Math.cos(a) * 190, 78, -(40 + Math.sin(a) * 190)); cam.lookAt(5, innerWidth < innerHeight ? -85 : 0, -50); }
   else {
     look.idle += dt; if (v > 1 && look.idle > 1.2 && !drag.size) { let da = me.a - look.yaw; da = Math.atan2(Math.sin(da), Math.cos(da)); if (Math.abs(da) < 2.4) look.yaw += da * Math.min(1, dt * 1.3); }
-    const up = inside?.lift || me.g; head.set(me.x, me.h + 1.75 + up, -me.y); const cp = Math.cos(look.pitch), dx = -Math.cos(look.yaw) * cp, dy = -Math.sin(look.yaw) * cp, dh = Math.sin(look.pitch); let d = look.dist;
-    const roof = inside ? 3.45 : 17, gap = inside ? .3 : .7, far = inside ? Math.min(look.dist, 16) : look.dist; d = far; for (let s = .6; s < far; s += inside ? .15 : .4) if (hit(me.x + dx * s, me.y + dy * s) === 1 && head.y - up + dh * s < roof) { d = Math.max(inside ? .9 : 1.6, s - gap); break; }
-    camD += (d - camD) * (d < camD ? 1 : Math.min(1, dt * 4)); cam.position.set(head.x + dx * camD, Math.max(.4 + (inside ? up : groundAt(head.x + dx * camD, -head.z + dy * camD)), head.y + dh * camD + .3), head.z - dy * camD); cam.lookAt(head.x - dx * 3, head.y - Math.min(dh, .5) * 1.5, head.z + dy * 3);
+    const up = (inside?.lift || 0) + me.g; head.set(me.x, me.h + 1.75 + up, -me.y); const cp = Math.cos(look.pitch), dx = -Math.cos(look.yaw) * cp, dy = -Math.sin(look.yaw) * cp, dh = Math.sin(look.pitch); let d = look.dist;
+    const roof = inside ? 3.45 : 17, gap = inside ? .3 : .7, far = inside ? Math.min(look.dist, 16) : look.dist; d = far; for (let s = .6; s < far; s += inside ? .15 : .4) if (hit(me.x + dx * s, me.y + dy * s) === 1 && head.y - (inside ? inside.lift : up) + dh * s < roof) { d = Math.max(inside ? .9 : 1.6, s - gap); break; }
+    camD += (d - camD) * (d < camD ? 1 : Math.min(1, dt * 4)); cam.position.set(head.x + dx * camD, Math.max(.4 + (inside ? Math.min(up, inside.lift) : groundAt(head.x + dx * camD, -head.z + dy * camD)), head.y + dh * camD + .3), head.z - dy * camD); if (inside) { const o = onStair(me.x, me.y); if (o?.[0].up && !onStair(cam.position.x, -cam.position.z)) cam.position.y = Math.min(cam.position.y, inside.lift + 3.2); } cam.lookAt(head.x - dx * 3, head.y - Math.min(dh, .5) * 1.5, head.z + dy * 3);
   }
   sky.position.copy(cam.position); const f = mode === 'start' ? tmp.set(20, 0, -60) : tmp.set(me.x + Math.cos(look.yaw) * 38, 0, -(me.y + Math.sin(look.yaw) * 38)), q = mode === 'start' ? 2.6 : 1; if (sun.shadow.camera.right !== 95 * q) { Object.assign(sun.shadow.camera, { left: -95 * q, right: 95 * q, top: 95 * q, bottom: -95 * q }); sun.shadow.camera.updateProjectionMatrix(); }
   f.x = Math.round(f.x / 2) * 2; f.z = Math.round(f.z / 2) * 2; sun.target.position.copy(f); sun.position.copy(f).addScaledVector(sunDir, 260);
